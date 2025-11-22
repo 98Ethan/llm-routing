@@ -1,0 +1,94 @@
+# config/config.yaml - Production configuration
+
+# Router configuration
+router_mode:
+  use_langgraph: true
+  use_adapters: true
+
+# Adapter configuration
+adapters:
+  registry_path: "data/adapters/registry"
+  selection:
+    strategy: "domain_aware"  # or "user_tier"
+
+# Optimization configuration
+optimization:
+  kv_cache_size_gb: 10
+  max_batch_size: 32
+  max_wait_ms: 50
+  enable_flash_attention: true
+  enable_tensorrt: false
+
+# Quality monitoring configuration
+quality:
+  monitor:
+    window_seconds: 300
+    max_window_size: 10000
+    prometheus_enabled: true
+    hotspot_threshold_ms: 5000
+    hotspot_min_samples: 10
+  slo_targets:
+    - name: "latency_p95"
+      metric: "latency_p95"
+      threshold: 3000   # 3 seconds
+      window_seconds: 300
+      enabled: true
+    - name: "error_rate"
+      metric: "error_rate"
+      threshold: 0.05   # 5%
+      window_seconds: 300
+      enabled: true
+  feedback:
+    storage_path: "data/feedback"
+  health_check_interval: 60
+
+# Policy configuration
+policies:
+  quota_enforcement:
+    tier_quotas:
+      free:
+        daily: 100
+        hourly: 10
+      premium:
+        daily: 1000
+        hourly: 100
+      enterprise:
+        daily: 10000
+        hourly: 1000
+
+  latency_slas:
+    free: 10000        # 10 seconds
+    premium: 5000      # 5 seconds
+    enterprise: 2000   # 2 seconds
+
+  cost_budgets:
+    free: 0.01         # $0.01 per request
+    premium: 0.10      # $0.10 per request
+    enterprise: 1.00   # $1.00 per request
+
+  circuit_breaker:
+    failure_threshold: 5
+    half_open_after: 30   # seconds
+
+# Inference configuration
+inference:
+  providers:
+    - name: "openai"
+      models:
+        - "gpt-4"
+        - "gpt-3.5-turbo"
+
+    - name: "anthropic"
+      models:
+        - "claude-3-opus"
+        - "claude-3-sonnet"
+
+  default_model: "gpt-3.5-turbo"
+  max_retries: 3
+  timeout_seconds: 30
+
+# Logging configuration
+logging:
+  level: "INFO"
+  format: "json"
+  output: "stdout"
