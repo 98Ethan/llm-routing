@@ -1,8 +1,6 @@
 from datetime import datetime
-
-# assuming these are defined somewhere in your codebase
-# from .caches import UserProfileCache, ModelMetadataCache
-# from .geo import GeoLocationResolver
+from src.services.analytics.caches import UserProfileCache, ModelMetadataCache
+from src.utils.geo import GeoLocationResolver
 
 
 class DataEnrichmentProcessor:
