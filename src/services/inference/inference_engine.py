@@ -1,6 +1,6 @@
 import time
 import logging
-from typing import Dict
+from typing import Dict, Optional
 
 from src.services.inference.providers.base import BaseProvider, InferenceRequest, InferenceResponse
 from src.services.inference.providers.openai import OpenAIProvider
@@ -15,11 +15,16 @@ from src.config.settings import settings
 logger = logging.getLogger(__name__)
 
 class InferenceEngine:
-    def __init__(self, config: dict):
+    def __init__(
+        self, 
+        config: dict, 
+        performance_tracker: PerformanceTracker,
+        compressor: ContextCompressor
+    ):
         self.providers = self._initialize_providers(config)
         # self.cache = ResponseCache() # TODO: Implement caching mechanism
-        self.compressor = ContextCompressor()
-        self.performance_tracker = PerformanceTracker()
+        self.performance_tracker = performance_tracker
+        self.compressor = compressor # TODO: maybe have a default compressor
 
     def _initialize_providers(self, config: dict) -> Dict[str, BaseProvider]:
         """Initialize providers based on models from ModelRegistry."""

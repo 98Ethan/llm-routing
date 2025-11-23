@@ -1,15 +1,19 @@
 import logging
 import time
 from typing import Dict
+from openai import AsyncOpenAI
 
 from src.models.requests import QueryRequest
 from src.models.responses import QueryResponse
 from src.services.classifiers.classifier import MultiStageClassifier
 from src.services.inference.inference_engine import InferenceEngine
+from src.services.inference.context_compressor import ContextCompressor
 from src.services.inference.providers.base import InferenceRequest
 from src.services.analytics.quality_assurance import QualityAssurance
+from src.services.analytics.performance_tracker import PerformanceTracker
 from src.services.selector.selector import ModelSelector, SelectionContext
 from src.utils.config_loader import load_config
+from src.config.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +22,20 @@ class RouterService:
     def __init__(self):
         self.config = load_config()
         self.classifier = MultiStageClassifier(self.config)
-        self.inference_engine = InferenceEngine(self.config)
+        
+        # Initialize shared dependencies
+        self.performance_tracker = PerformanceTracker()
+        
+        # Initialize compressor with OpenAI client
+        openai_client = AsyncOpenAI(api_key=settings.openai_api_key)
+        self.compressor = ContextCompressor(openai_client, model="gpt-4o-mini")
+        
+        # Inject dependencies
+        self.inference_engine = InferenceEngine(
+            self.config, 
+            self.performance_tracker,
+            self.compressor
+        )
         self.model_selector = ModelSelector(self.config)
         self.quality_assurance = QualityAssurance()
         
