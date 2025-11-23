@@ -72,18 +72,57 @@ policies:
 
 # Inference configuration
 inference:
-  providers:
-    - name: "openai"
-      models:
-        - "gpt-4"
-        - "gpt-3.5-turbo"
+  models:
+    gpt-4.1:
+      provider: "openai"
+      cost_per_input_token: 0.00003
+      cost_per_output_token: 0.00006
+      max_context: 128000
+      capabilities: ["reasoning", "deep_reasoning", "analysis", "tool_use", "creative"]
 
-    - name: "anthropic"
-      models:
-        - "claude-3-opus"
-        - "claude-3-sonnet"
+    gpt-4.1-turbo:
+      provider: "openai"
+      cost_per_input_token: 0.00001
+      cost_per_output_token: 0.00003
+      max_context: 128000
+      capabilities: ["fast", "cheap", "analysis", "coding", "tool_use"]
 
-  default_model: "gpt-3.5-turbo"
+    o1:
+      provider: "openai"
+      cost_per_input_token: 0.00006
+      cost_per_output_token: 0.00018
+      max_context: 200000
+      capabilities: ["deep_reasoning", "analysis"]
+
+    o3-mini:
+      provider: "openai"
+      cost_per_input_token: 0.0000003
+      cost_per_output_token: 0.0000006
+      max_context: 128000
+      capabilities: ["cheap", "fast", "coding"]
+
+    claude-3.5-opus:
+      provider: "anthropic"
+      cost_per_input_token: 0.000015
+      cost_per_output_token: 0.000075
+      max_context: 200000
+      capabilities: ["storytelling", "creative", "analysis", "deep_reasoning"]
+
+    claude-3.5-sonnet:
+      provider: "anthropic"
+      cost_per_input_token: 0.000003
+      cost_per_output_token: 0.000015
+      max_context: 200000
+      capabilities: ["coding", "analysis", "fast"]
+
+    claude-3.5-haiku:
+      provider: "anthropic"
+      cost_per_input_token: 0.00000025
+      cost_per_output_token: 0.00000125
+      max_context: 200000
+      capabilities: ["cheap", "fast", "language"]
+
+  default_model: "o3-mini"
   max_retries: 3
   timeout_seconds: 30
 

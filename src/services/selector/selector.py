@@ -1,20 +1,44 @@
+import math
 from ..types import QueryType
+from ...models.requests import UserTier
+from ..models import ModelConfig, model_registry
+from dataclasses import dataclass
+from typing import Optional, List
+
+@dataclass
+class SelectionContext:
+    query_type: QueryType
+    user_tier: UserTier
+    confidence: float = 1.0
+    estimated_tokens: int = 100
+    max_latency_ms: Optional[int] = None
+    priority: str = "normal"
+
+@dataclass
+class ModelChoice:
+    model: str
+    score: float
 
 CAPABILITY_REQUIREMENTS = {
     QueryType.CODE_GENERATION: {
-        "required": ["coding", "reasoning"],
-        "preferred": ["debugging", "optimization"],
+        "required": ["coding"],
+        "preferred": ["tool_use", "fast"],
         "context_length": 8000,
     },
     QueryType.DATA_ANALYSIS: {
-        "required": ["analysis", "math"],
-        "preferred": ["visualization", "statistics"],
+        "required": ["analysis"],
+        "preferred": ["deep_reasoning", "tool_use"],
         "context_length": 12000,
     },
     QueryType.CREATIVE_WRITING: {
-        "required": ["creative", "language"],
-        "preferred": ["storytelling", "style"],
+        "required": ["creative"],
+        "preferred": ["storytelling", "language"],
         "context_length": 6000,
+    },
+    QueryType.GENERAL_CHAT: {
+        "required": [],
+        "preferred": ["fast", "cheap"],
+        "context_length": 4000,
     },
 }
 
@@ -26,7 +50,7 @@ TIER_COST_MULTIPLIERS = {
 
 class ModelSelector:
     def __init__(self, config: dict):
-        self.models = self._load_model_configs(config)
+        self.config = config
         self.weights = {
             "capability": 0.35,
             "cost": 0.25,
@@ -39,19 +63,36 @@ class ModelSelector:
         available_models = await self._get_healthy_models()
         scores = []
         for model in available_models:
-            score = await self._calculate_composite_score(model, context)
+            score = self._calculate_composite_score(model, context)
             scores.append((model, score))
 
         # Sort by score and return best
         scores.sort(key=lambda x: x[1], reverse=True)
-        return ModelChoice(model=scores[0][0], score=scores[0][1])
+        if scores:
+            return ModelChoice(model=scores[0][0].name, score=scores[0][1])
+        else:
+            # Fallback to default
+            default_model = self.config.get("inference", {}).get("default_model", "o3-mini")
+            return ModelChoice(model=default_model, score=0.5)
+    
+    async def _get_healthy_models(self) -> List[ModelConfig]:
+        """Get all healthy models. For now, assume all models are healthy."""
+        all_models = model_registry.get_all_models()
+        return list(all_models.values())
 
-    async def _calculate_composite_score(self, model, context):
+    def _calculate_composite_score(self, model: ModelConfig, context: SelectionContext) -> float:
         capability_score = self._score_capability_match(model, context)
         cost_score = self._score_cost_efficiency(model, context)
-        performance_score = await self._score_performance(model, context)
-        availability_score = await self._score_availability(model)
-        quality_score = self._score_quality(model, context.query_type)
+        # TODO: Implement these methods later
+        # performance_score = await self._score_performance(model, context)
+        # availability_score = await self._score_availability(model)
+        # quality_score = self._score_quality(model, context.query_type)
+        
+        # Temporary default scores
+        performance_score = 0.8
+        availability_score = 1.0
+        quality_score = 0.8
+        
         return (
             capability_score * self.weights["capability"]
             + cost_score * self.weights["cost"]
@@ -82,6 +123,23 @@ class ModelSelector:
         context_score = 1.0 if model.max_context >= required_context else 0.5
         return 0.7 + (preferred_coverage * 0.2) + (context_score * 0.1)
 
+    def _score_cost_efficiency(self, model: ModelConfig, context: SelectionContext) -> float:
+        """Score model based on cost efficiency for the user tier."""
+        estimated_cost = self._estimate_query_cost(model, context.estimated_tokens)
+        
+        # Get tier multiplier (higher multiplier = more cost sensitive)
+        tier_str = context.user_tier.value if hasattr(context.user_tier, 'value') else str(context.user_tier).lower()
+        cost_multiplier = TIER_COST_MULTIPLIERS.get(tier_str, 1.0)
+        
+        # Penalize expensive models more for cost-sensitive tiers
+        adjusted_cost = estimated_cost * cost_multiplier
+        
+        # Convert cost to score (lower cost = higher score)
+        # Using exponential decay to heavily penalize expensive models
+        max_cost = 10.0  # cents, rough maximum we expect
+        cost_score = math.exp(-adjusted_cost / max_cost)
+        
+        return min(1.0, cost_score)
 
     def _estimate_query_cost(self, model: ModelConfig, estimated_tokens: int) -> float:
         input_tokens = estimated_tokens * 0.7

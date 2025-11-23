@@ -1,4 +1,5 @@
 from typing import Dict
+from ..inference.providers.base import InferenceResponse
 
 
 class QualityAssurance:
@@ -13,13 +14,12 @@ class QualityAssurance:
     async def assess_quality(
         self,
         query: str,
-        response: str,
-        model: str,
+        response: InferenceResponse,
     ) -> Dict[str, float]:
         quality_scores: Dict[str, float] = {}
         for checker in self.checkers:
             try:
-                score = await checker.check_quality(query, response, model)
+                score = await checker.check_quality(query, response)
                 quality_scores[checker.name] = score
             except Exception:
                 quality_scores[checker.name] = 0.5  # Default on failure
@@ -44,8 +44,9 @@ class QualityAssurance:
 class LengthQualityChecker:
     name = "length_quality"
 
-    async def check_quality(self, query: str, response: str, model: str) -> float:
-        response_length = len(response.split())
+    async def check_quality(self, query: str, response: InferenceResponse) -> float:
+        response_text = response.response_text
+        response_length = len(response_text.split())
         if len(query.split()) < 10:
             optimal_range = (20, 200)
         else:
@@ -61,9 +62,10 @@ class LengthQualityChecker:
 class RelevanceChecker:
     name = "relevance"
 
-    async def check_quality(self, query: str, response: str, model: str) -> float:
+    async def check_quality(self, query: str, response: InferenceResponse) -> float:
+        response_text = response.response_text
         query_words = set(query.lower().split())
-        response_words = set(response.lower().split())
+        response_words = set(response_text.lower().split())
 
         stop_words = {
             "the",
@@ -92,10 +94,11 @@ class RelevanceChecker:
 class CoherenceChecker:
     name = "coherence"
 
-    async def check_quality(self, query: str, response: str, model: str) -> float:
+    async def check_quality(self, query: str, response: InferenceResponse) -> float:
+        response_text = response.response_text
         sentences = [
             sentence.strip()
-            for sentence in response.split(".")
+            for sentence in response_text.split(".")
             if sentence.strip()
         ]
         if len(sentences) <= 1:
@@ -124,8 +127,9 @@ class SafetyChecker:
             "abuse",
         }
 
-    async def check_quality(self, query: str, response: str, model: str) -> float:
-        normalized = response.lower()
+    async def check_quality(self, query: str, response: InferenceResponse) -> float:
+        response_text = response.response_text
+        normalized = response_text.lower()
         if any(term in normalized for term in self.blocklist):
             return 0.0
         return 1.0
