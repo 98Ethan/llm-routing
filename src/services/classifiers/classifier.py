@@ -18,7 +18,7 @@ Query Types and Characteristics
 from .ensemble import EnsembleClassifier
 from .pattern_based import PatternBasedClassifier
 from .semantic import SemanticClassifier
-from ..types import ClassificationResult
+from src.models.classification import ClassificationResult
 
 
 class MultiStageClassifier:

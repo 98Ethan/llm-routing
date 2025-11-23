@@ -1,5 +1,5 @@
 import math
-from ..types import QueryType
+from src.models.classification import QueryType
 from ...models.requests import UserTier
 from ..models import ModelConfig, model_registry
 from dataclasses import dataclass

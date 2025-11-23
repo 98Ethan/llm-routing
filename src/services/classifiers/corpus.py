@@ -2,7 +2,7 @@
 
 from typing import Dict, List
 
-from ..types import QueryType
+from src.models.classification import QueryType
 
 PATTERN_DEFINITIONS: Dict[QueryType, List[str]] = {
     QueryType.CODE_GENERATION: [

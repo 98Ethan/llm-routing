@@ -2,7 +2,7 @@ import re
 from functools import lru_cache
 
 from .corpus import PATTERN_DEFINITIONS
-from ..types import ClassificationResult, QueryType
+from src.models.classification import ClassificationResult, QueryType
 
 
 class PatternBasedClassifier:

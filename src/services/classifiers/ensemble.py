@@ -1,4 +1,4 @@
-from src.services.types import ClassificationResult
+from src.models.classification import ClassificationResult
 
 
 class EnsembleClassifier:

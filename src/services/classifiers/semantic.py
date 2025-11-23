@@ -1,7 +1,7 @@
 from sentence_transformers import SentenceTransformer, util
 
 from .corpus import EXAMPLE_SENTENCES
-from ..types import ClassificationResult, QueryType
+from src.models.classification import ClassificationResult, QueryType
 
 
 class SemanticClassifier:
