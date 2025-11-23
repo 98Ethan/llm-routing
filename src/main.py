@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
@@ -7,11 +8,23 @@ from src.models.requests import QueryRequest
 from src.models.responses import QueryResponse
 from src.services.router import RouterService
 
+# Dependency injection
+router_service = RouterService()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    await router_service.initialize()
+    yield
+    # Shutdown
+    await router_service.cleanup()
+
 # Initialize FastAPI app
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description="Enterprise-grade LLM routing platform",
+    lifespan=lifespan,
 )
 
 # Add middleware
@@ -22,10 +35,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Dependency injection
-router_service = RouterService()
-
 
 async def get_router_service() -> RouterService:
     return router_service
@@ -47,17 +56,6 @@ async def process_query(
         return response
     except Exception as e:  # pragma: no cover - simple passthrough
         raise HTTPException(status_code=500, detail=str(e))
-
-
-# Application startup
-@app.on_event("startup")
-async def startup_event():
-    await router_service.initialize()
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    await router_service.cleanup()
 
 
 if __name__ == "__main__":
