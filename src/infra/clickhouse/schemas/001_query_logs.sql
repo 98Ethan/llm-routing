@@ -1,6 +1,6 @@
 CREATE TABLE llm_analytics.query_logs (
     query_id String,
-    timestamp DateTime64(3) DEFAULT now64(),
+    timestamp DateTime DEFAULT now(),
     user_id LowCardinality(String),
     user_tier Enum8('free' = 1, 'premium' = 2, 'enterprise' = 3),
     organization LowCardinality(String),
@@ -26,7 +26,7 @@ CREATE TABLE llm_analytics.query_logs (
     -- Token usage
     tokens_input UInt32,
     tokens_output UInt32,
-    tokens_total UInt32 GENERATED ALWAYS AS tokens_input + tokens_output,
+    tokens_total UInt32 ALIAS tokens_input + tokens_output,
 
     -- Cost analysis
     cost_cents UInt32,
@@ -44,8 +44,8 @@ CREATE TABLE llm_analytics.query_logs (
     compression_ratio Float32,
 
     -- Temporal
-    hour_of_day UInt8 GENERATED ALWAYS AS toHour(timestamp),
-    day_of_week UInt8 GENERATED ALWAYS AS toDayOfWeek(timestamp),
+    hour_of_day UInt8 ALIAS toHour(timestamp),
+    day_of_week UInt8 ALIAS toDayOfWeek(timestamp),
 
     INDEX idx_user_id user_id TYPE bloom_filter GRANULARITY 1,
     INDEX idx_model selected_model TYPE bloom_filter GRANULARITY 1,

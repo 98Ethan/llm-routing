@@ -16,10 +16,10 @@ ALTER TABLE llm_analytics.daily_user_stats
     MODIFY TTL date + INTERVAL 730 DAY;
 
 
--- 4. Archive old data to object storage
-CREATE TABLE llm_analytics.query_logs_archive (
-    /* same columns as llm_analytics.query_logs */
-)
+-- -- 4. Archive old data to object storage
+-- CREATE TABLE llm_analytics.query_logs_archive (
+--     /* same columns as llm_analytics.query_logs */
+-- )
 ENGINE = MergeTree()
 ORDER BY (timestamp, user_id)
 SETTINGS storage_policy = 's3_cold_storage';
