@@ -18,6 +18,8 @@ class SemanticClassifier:
             )
         return embeddings
 
+    SIMILARITY_THRESHOLD = 0.45
+
     async def classify(self, query: str) -> ClassificationResult:
         query_embedding = self.model.encode(query, convert_to_tensor=True)
         best_similarity = 0.0
@@ -30,7 +32,15 @@ class SemanticClassifier:
                 best_similarity = max_sim
                 best_type = query_type
 
-        confidence = min(0.9, max(0.3, best_similarity))
+        # If best match is too weak, fall back to GENERAL_CHAT
+        if best_similarity < self.SIMILARITY_THRESHOLD:
+            return ClassificationResult(
+                query_type=QueryType.GENERAL_CHAT,
+                confidence=max(0.3, best_similarity),
+                method_used="semantic",
+            )
+
+        confidence = min(0.9, best_similarity)
         return ClassificationResult(
             query_type=best_type,
             confidence=confidence,

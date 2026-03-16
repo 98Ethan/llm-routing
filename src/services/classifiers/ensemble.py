@@ -2,17 +2,41 @@ from src.models.classification import ClassificationResult
 
 
 class EnsembleClassifier:
-    """Lightweight combiner that picks the higher-confidence result."""
-    
+    """Combines pattern and semantic results with weighted voting."""
+
+    PATTERN_WEIGHT = 0.4
+    SEMANTIC_WEIGHT = 0.6
+
     async def combine(
         self,
         pattern_result: ClassificationResult,
         semantic_result: ClassificationResult,
     ) -> ClassificationResult:
-        return (
-            semantic_result
-            if semantic_result.confidence >= pattern_result.confidence
-            else pattern_result
+        # If both agree on the type, boost confidence
+        if pattern_result.query_type == semantic_result.query_type:
+            combined_confidence = (
+                pattern_result.confidence * self.PATTERN_WEIGHT
+                + semantic_result.confidence * self.SEMANTIC_WEIGHT
+            ) * 1.2  # agreement bonus
+            return ClassificationResult(
+                query_type=pattern_result.query_type,
+                confidence=min(0.95, combined_confidence),
+                method_used="ensemble",
+            )
+
+        # Disagreement: weighted confidence decides
+        pattern_score = pattern_result.confidence * self.PATTERN_WEIGHT
+        semantic_score = semantic_result.confidence * self.SEMANTIC_WEIGHT
+
+        if pattern_score >= semantic_score:
+            winner = pattern_result
+        else:
+            winner = semantic_result
+
+        return ClassificationResult(
+            query_type=winner.query_type,
+            confidence=max(pattern_score, semantic_score),
+            method_used="ensemble",
         )
 
 
