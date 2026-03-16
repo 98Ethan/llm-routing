@@ -2,8 +2,6 @@ import logging
 import time
 import uuid
 from typing import Dict, Optional
-from openai import AsyncOpenAI
-
 from src.models.requests import QueryRequest
 from src.models.responses import QueryResponse
 from src.services.classifiers.classifier import MultiStageClassifier
@@ -29,14 +27,11 @@ class RouterService:
         
         # Initialize shared dependencies
         self.performance_tracker = PerformanceTracker()
-        
-        # Initialize compressor with OpenAI client
-        openai_client = AsyncOpenAI(api_key=settings.openai_api_key)
-        self.compressor = ContextCompressor(openai_client, model="gpt-4o-mini")
-        
+        self.compressor = ContextCompressor()
+
         # Inject dependencies
         self.inference_engine = InferenceEngine(
-            self.config, 
+            self.config,
             self.performance_tracker,
             self.compressor
         )

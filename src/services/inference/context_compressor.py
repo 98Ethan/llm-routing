@@ -1,14 +1,28 @@
-"""Simple context compressor using OpenAI's GPT models.
-Can make it Chunk + query-aware compression ("contextual compression")"""
+"""Context compressor using Bedrock (nova-micro) for cheap summarization."""
 
-from openai import AsyncOpenAI
+import aioboto3
+from src.config.settings import settings
+
 
 class ContextCompressor:
-    def __init__(self, client: AsyncOpenAI, model: str = "gpt-4o-mini"):
-        self.client = client
+    def __init__(self, model: str = "amazon.nova-micro-v1:0"):
         self.model = model
+        self._session = aioboto3.Session(
+            region_name=getattr(settings, "aws_region", "us-east-1"),
+            profile_name=getattr(settings, "aws_profile", None),
+        )
+        self._client = None
+        self._client_ctx = None
+
+    async def _ensure_client(self):
+        if self._client is None:
+            self._client_ctx = self._session.client("bedrock-runtime")
+            self._client = await self._client_ctx.__aenter__()
+        return self._client
 
     async def compress(self, context: str) -> str:
+        client = await self._ensure_client()
+
         system_msg = (
             "You compress long conversation history. "
             "Preserve all important facts, entities, user preferences, "
@@ -16,15 +30,19 @@ class ContextCompressor:
             "Keep the summary concise but complete. Do NOT drop details "
             "just because they are not relevant to the current query."
         )
-        user_msg = f"Conversation history:\n{context}"
 
-        resp = await self.client.chat.completions.create(
-            model=self.model,
+        response = await client.converse(
+            modelId=self.model,
+            system=[{"text": system_msg}],
             messages=[
-                {"role": "system", "content": system_msg},
-                {"role": "user", "content": user_msg},
+                {"role": "user", "content": [{"text": f"Conversation history:\n{context}"}]},
             ],
-            temperature=0.0,
-            max_tokens=512,
+            inferenceConfig={"temperature": 0.0, "maxTokens": 512},
         )
-        return resp.choices[0].message.content
+        return response["output"]["message"]["content"][0]["text"]
+
+    async def close(self):
+        if self._client_ctx is not None:
+            await self._client_ctx.__aexit__(None, None, None)
+            self._client = None
+            self._client_ctx = None
