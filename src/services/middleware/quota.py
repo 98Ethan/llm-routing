@@ -55,13 +55,15 @@ class QuotaMiddleware(BaseHTTPMiddleware):
         if daily_count is not None and int(daily_count) >= daily_limit:
             return self._quota_exceeded_response(user_tier, daily_limit, "daily")
 
-        # Increment counters
+        # Increment counters (fixed-window: only set TTL on first creation)
         pipe = self.redis.pipeline()
         pipe.incr(hourly_key)
-        pipe.expire(hourly_key, 3600)
         pipe.incr(daily_key)
-        pipe.expire(daily_key, self._seconds_until_midnight())
         await pipe.execute()
+
+        # Set TTL only if not already set (NX-style: fixed window, not sliding)
+        await self.redis.expire(hourly_key, 3600, nx=True)
+        await self.redis.expire(daily_key, self._seconds_until_midnight(), nx=True)
 
         return await call_next(request)
 
