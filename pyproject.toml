@@ -1,0 +1,58 @@
+[project]
+name = "llm-router"
+version = "1.0.0"
+description = "LLM routing platform — classifies queries and routes to optimal provider"
+requires-python = ">=3.12"
+dependencies = [
+    # Web framework
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+
+    # Validation & settings
+    "pydantic>=1.10,<3",
+    "pydantic-settings>=2.0",
+
+    # LLM provider SDKs
+    "openai>=1.0",
+    "anthropic>=0.30",
+
+    # AWS
+    "aioboto3>=13.0",
+
+    # HTTP clients
+    "httpx>=0.27",
+    "aiohttp>=3.9",
+
+    # Kafka & serialization
+    "aiokafka>=0.10",
+    "fastavro>=1.9",
+    "cramjam>=2.8",
+
+    # Cache
+    "redis>=5.0",
+
+    # Config
+    "pyyaml>=6.0",
+
+    # ML / NLP
+    "sentence-transformers>=3.0",
+
+    # Workflow
+    "langgraph>=0.2",
+]
+
+[project.optional-dependencies]
+flink = [
+    "apache-flink>=2.2",
+]
+
+[tool.uv.extra-build-dependencies]
+grpcio-tools = ["setuptools"]
+apache-beam = ["setuptools"]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.5",
+]
+
+[tool.uv]

@@ -1,20 +1,25 @@
 topics:
   llm.queries.raw:
     partitions: 12
-    replication_factor: 3
+    replication_factor: 1
     retention_ms: 604800000  # 7 days
 
   llm.responses.enriched:
     partitions: 12
-    replication_factor: 3
+    replication_factor: 1
     retention_ms: 1209600000  # 14 days
 
   llm.metrics.real_time:
     partitions: 6
-    replication_factor: 3
+    replication_factor: 1
+    retention_ms: 259200000   # 3 days
+
+  llm.metrics.aggregated:
+    partitions: 6
+    replication_factor: 1
     retention_ms: 259200000   # 3 days
 
   llm.errors.debug:
     partitions: 4
-    replication_factor: 3
+    replication_factor: 1
     retention_ms: 2592000000  # 30 days

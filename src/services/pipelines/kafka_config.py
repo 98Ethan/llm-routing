@@ -12,6 +12,7 @@ INFRA_KAFKA_DIR = ROOT_DIR / "src" / "infra" / "kafka"
 DEFAULT_TOPICS_PATH = INFRA_KAFKA_DIR / "topics.yaml"
 DEFAULT_QUERY_EVENT_SCHEMA_PATH = INFRA_KAFKA_DIR / "query_event.avsc"
 QUERY_TOPIC = "llm.queries.raw"
+METRICS_TOPIC = "llm.metrics.aggregated"
 
 
 def load_topics_config(path_override: Optional[str] = None) -> Dict[str, Any]:

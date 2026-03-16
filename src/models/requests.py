@@ -10,7 +10,7 @@ class UserTier(str, Enum):
 
 class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=10000)
-    user_id: str = Field(..., regex=r'^[a-zA-Z0-9_-]+$')
+    user_id: str = Field(..., pattern=r'^[a-zA-Z0-9_-]+$')
     user_tier: UserTier = UserTier.FREE
     context: Optional[str] = None
     max_tokens: Optional[int] = Field(default=1000, ge=1, le=4000) 

@@ -9,7 +9,6 @@ class SemanticClassifier:
         self.model = SentenceTransformer(model_name)
         self.reference_embeddings = self._precompute_embeddings()
 
-    @staticmethod
     def _precompute_embeddings(self):
         """Pre-compute embeddings for reference examples"""
         embeddings = {}

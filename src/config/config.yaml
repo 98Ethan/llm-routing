@@ -71,58 +71,119 @@ policies:
     half_open_after: 30   # seconds
 
 # Inference configuration
+# NOTE: Verify provider pricing against latest pricing pages before production use.
 inference:
   models:
-    gpt-4.1:
-      provider: "openai"
-      cost_per_input_token: 0.00003
-      cost_per_output_token: 0.00006
-      max_context: 128000
-      capabilities: ["reasoning", "deep_reasoning", "analysis", "tool_use", "creative"]
+    # --- OpenAI (direct API) — disabled, no API key ---
+    # gpt-4.1:
+    #   provider: "openai"
+    #   cost_per_input_token: 0.000002      # $2.00 per MTok
+    #   cost_per_output_token: 0.000008     # $8.00 per MTok
+    #   max_context: 1048576
+    #   capabilities: ["analysis", "tool_use", "creative", "coding"]
+    #
+    # gpt-4.1-mini:
+    #   provider: "openai"
+    #   cost_per_input_token: 0.0000004     # $0.40 per MTok
+    #   cost_per_output_token: 0.0000016    # $1.60 per MTok
+    #   max_context: 1048576
+    #   capabilities: ["fast", "cheap", "analysis", "coding", "tool_use"]
+    #
+    # o3:
+    #   provider: "openai"
+    #   cost_per_input_token: 0.000002      # $2.00 per MTok
+    #   cost_per_output_token: 0.000008     # $8.00 per MTok
+    #   max_context: 200000
+    #   capabilities: ["deep_reasoning", "analysis", "coding"]
+    #
+    # o3-mini:
+    #   provider: "openai"
+    #   cost_per_input_token: 0.0000011     # $1.10 per MTok
+    #   cost_per_output_token: 0.0000044    # $4.40 per MTok
+    #   max_context: 200000
+    #   capabilities: ["deep_reasoning", "fast", "coding", "cheap"]
 
-    gpt-4.1-turbo:
-      provider: "openai"
-      cost_per_input_token: 0.00001
-      cost_per_output_token: 0.00003
-      max_context: 128000
-      capabilities: ["fast", "cheap", "analysis", "coding", "tool_use"]
+    # --- Anthropic (direct API) — disabled, no API key ---
+    # claude-opus-4-6:
+    #   provider: "anthropic"
+    #   cost_per_input_token: 0.000015      # $15.00 per MTok
+    #   cost_per_output_token: 0.000075     # $75.00 per MTok
+    #   max_context: 200000
+    #   capabilities: ["creative", "analysis", "deep_reasoning", "coding"]
+    #
+    # claude-sonnet-4-6:
+    #   provider: "anthropic"
+    #   cost_per_input_token: 0.000003      # $3.00 per MTok
+    #   cost_per_output_token: 0.000015     # $15.00 per MTok
+    #   max_context: 200000
+    #   capabilities: ["coding", "analysis", "fast", "tool_use"]
+    #
+    # claude-haiku-4-5:
+    #   provider: "anthropic"
+    #   cost_per_input_token: 0.000001      # $1.00 per MTok
+    #   cost_per_output_token: 0.000005     # $5.00 per MTok
+    #   max_context: 200000
+    #   capabilities: ["cheap", "fast", "language"]
 
-    o1:
-      provider: "openai"
-      cost_per_input_token: 0.00006
-      cost_per_output_token: 0.00018
+    # --- AWS Bedrock: Anthropic (cross-region inference profiles) ---
+    us.anthropic.claude-sonnet-4-6:
+      provider: "bedrock"
+      cost_per_input_token: 0.000003      # $3.00 per MTok
+      cost_per_output_token: 0.000015     # $15.00 per MTok
       max_context: 200000
-      capabilities: ["deep_reasoning", "analysis"]
+      capabilities: ["coding", "analysis", "fast", "tool_use"]
 
-    o3-mini:
-      provider: "openai"
-      cost_per_input_token: 0.0000003
-      cost_per_output_token: 0.0000006
-      max_context: 128000
-      capabilities: ["cheap", "fast", "coding"]
-
-    claude-3.5-opus:
-      provider: "anthropic"
-      cost_per_input_token: 0.000015
-      cost_per_output_token: 0.000075
-      max_context: 200000
-      capabilities: ["storytelling", "creative", "analysis", "deep_reasoning"]
-
-    claude-3.5-sonnet:
-      provider: "anthropic"
-      cost_per_input_token: 0.000003
-      cost_per_output_token: 0.000015
-      max_context: 200000
-      capabilities: ["coding", "analysis", "fast"]
-
-    claude-3.5-haiku:
-      provider: "anthropic"
-      cost_per_input_token: 0.00000025
-      cost_per_output_token: 0.00000125
+    us.anthropic.claude-haiku-4-5-20251001:0:
+      provider: "bedrock"
+      cost_per_input_token: 0.000001      # $1.00 per MTok
+      cost_per_output_token: 0.000005     # $5.00 per MTok
       max_context: 200000
       capabilities: ["cheap", "fast", "language"]
 
-  default_model: "o3-mini"
+    us.anthropic.claude-opus-4-6:
+      provider: "bedrock"
+      cost_per_input_token: 0.000015      # $15.00 per MTok
+      cost_per_output_token: 0.000075     # $75.00 per MTok
+      max_context: 200000
+      capabilities: ["deep_reasoning", "creative", "coding", "analysis"]
+
+    # --- AWS Bedrock: Amazon Nova ---
+    amazon.nova-premier-v1:0:
+      provider: "bedrock"
+      cost_per_input_token: 0.0000025     # $2.50 per MTok
+      cost_per_output_token: 0.0000125    # $12.50 per MTok
+      max_context: 1000000
+      capabilities: ["analysis", "coding", "creative"]
+
+    amazon.nova-2-lite-v1:0:
+      provider: "bedrock"
+      cost_per_input_token: 0.00000033    # $0.33 per MTok
+      cost_per_output_token: 0.00000275   # $2.75 per MTok
+      max_context: 1000000
+      capabilities: ["deep_reasoning", "fast", "cheap"]
+
+    amazon.nova-pro-v1:0:
+      provider: "bedrock"
+      cost_per_input_token: 0.0000008     # $0.80 per MTok
+      cost_per_output_token: 0.0000032    # $3.20 per MTok
+      max_context: 300000
+      capabilities: ["analysis", "coding", "creative"]
+
+    amazon.nova-lite-v1:0:
+      provider: "bedrock"
+      cost_per_input_token: 0.00000006    # $0.06 per MTok
+      cost_per_output_token: 0.00000024   # $0.24 per MTok
+      max_context: 300000
+      capabilities: ["cheap", "fast", "language"]
+
+    amazon.nova-micro-v1:0:
+      provider: "bedrock"
+      cost_per_input_token: 0.000000035   # $0.035 per MTok
+      cost_per_output_token: 0.00000014   # $0.14 per MTok
+      max_context: 128000
+      capabilities: ["cheap", "fast"]
+
+  default_model: "us.anthropic.claude-sonnet-4-6"
   max_retries: 3
   timeout_seconds: 30
 

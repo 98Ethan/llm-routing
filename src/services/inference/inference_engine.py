@@ -6,7 +6,9 @@ from src.services.inference.providers.base import BaseProvider, InferenceRequest
 from src.services.inference.providers.openai import OpenAIProvider
 from src.services.inference.providers.anthropic import AnthropicProvider
 from src.services.inference.providers.vllm import VLLMProvider
+from src.services.inference.providers.bedrock import BedrockProvider
 from src.services.inference.context_compressor import ContextCompressor
+from src.services.inference.circuit_breaker import CircuitBreakerRegistry, CircuitBreakerOpenError
 from src.services.analytics.performance_tracker import PerformanceTracker
 from src.services.models import model_registry
 
@@ -16,15 +18,21 @@ logger = logging.getLogger(__name__)
 
 class InferenceEngine:
     def __init__(
-        self, 
-        config: dict, 
+        self,
+        config: dict,
         performance_tracker: PerformanceTracker,
         compressor: ContextCompressor
     ):
         self.providers = self._initialize_providers(config)
-        # self.cache = ResponseCache() # TODO: Implement caching mechanism
         self.performance_tracker = performance_tracker
-        self.compressor = compressor # TODO: maybe have a default compressor
+        self.compressor = compressor
+
+        # Initialize circuit breakers from config
+        cb_config = config.get("policies", {}).get("circuit_breaker", {})
+        self.circuit_breakers = CircuitBreakerRegistry(
+            failure_threshold=cb_config.get("failure_threshold", 5),
+            recovery_timeout=cb_config.get("half_open_after", 30),
+        )
 
     def _initialize_providers(self, config: dict) -> Dict[str, BaseProvider]:
         """Initialize providers based on models from ModelRegistry."""
@@ -33,29 +41,40 @@ class InferenceEngine:
             "openai": OpenAIProvider,
             "anthropic": AnthropicProvider,
             "vllm": VLLMProvider,
+            "bedrock": BedrockProvider,
         }
-        
+
+        # Providers that authenticate via IAM/session rather than an API key
+        iam_providers = {"bedrock"}
+
         # Get unique providers needed from model registry
         all_models = model_registry.get_all_models()
         required_providers = {model.provider for model in all_models.values()}
-        
+
         provider_instances: Dict[str, BaseProvider] = {}
-        
+
         # Initialize each required provider
         for provider_name in required_providers:
             if provider_name not in provider_classes:
                 logger.error(f"Unknown provider '{provider_name}' required by models")
                 continue
-                
-            # Get API key from settings
-            api_key = getattr(settings, f"{provider_name}_api_key", None)
-            if not api_key:
-                logger.error(f"Missing API key for provider '{provider_name}'")
-                continue
-                
-            # Initialize provider
+
+            if provider_name in iam_providers:
+                # IAM-based providers use boto3 session credentials
+                provider_config = {
+                    "aws_region": getattr(settings, "aws_region", "us-east-1"),
+                    "aws_profile": getattr(settings, "aws_profile", None),
+                }
+            else:
+                # API-key-based providers
+                api_key = getattr(settings, f"{provider_name}_api_key", None)
+                if not api_key:
+                    logger.error(f"Missing API key for provider '{provider_name}'")
+                    continue
+                provider_config = {"api_key": api_key}
+
             provider_cls = provider_classes[provider_name]
-            provider_instances[provider_name] = provider_cls({"api_key": api_key})
+            provider_instances[provider_name] = provider_cls(provider_config)
             logger.info(f"Initialized provider: {provider_name}")
         
         # Build model-to-provider mapping
@@ -64,54 +83,60 @@ class InferenceEngine:
             for model_name, model in all_models.items()
         }
         
-        self.default_model = config.get("inference", {}).get("default_model", "o3-mini")
+        self.default_model = config.get("inference", {}).get("default_model", "us.anthropic.claude-sonnet-4-6")
         
         return provider_instances
 
     async def process_request(self, request: InferenceRequest) -> InferenceResponse:
-        # TODO: Check cache first
-        # cache_key = self._generate_cache_key(request)
-        # cached = await self.cache.get(cache_key)
-        # if cached:
-        #     return cached
-
         # Compress context if needed
         if request.context and len(request.context) > 10000:
-            request.context = await self.compressor.compress(request.context) #TODO
+            request.context = await self.compressor.compress(request.context)
+
+        # Check circuit breaker before calling provider
+        provider_name = self.model_provider_map.get(request.model_name)
+        if provider_name:
+            breaker = self.circuit_breakers.get(provider_name)
+            if not breaker.allow_request():
+                raise CircuitBreakerOpenError(provider_name, breaker.retry_after)
 
         start_time = time.time()
         response = None
 
         try:
-            # Route to appropriate provider
             provider = self._get_provider(request.model_name)
             response = await provider.generate_response(request)
-            
-            # TODO: Cache response
-            # if self._should_cache(request, response):
-            #     await self.cache.set(cache_key, response)
+
+            # Record success on circuit breaker
+            if provider_name:
+                self.circuit_breakers.get(provider_name).record_success()
+
             return response
-            
+
+        except CircuitBreakerOpenError:
+            raise
+        except Exception:
+            # Record failure on circuit breaker
+            if provider_name:
+                self.circuit_breakers.get(provider_name).record_failure()
+            raise
+
         finally:
-            # Always record performance metrics, whether success or failure
             if response:
-                # Successful request - use actual response data
                 await self.performance_tracker.record_inference(
                     model_name=response.model_name,
                     latency_ms=response.latency_ms,
                     cost_cents=response.cost_cents,
                     success=True,
-                    quality_score=1.0  # TODO: Will be updated when QualityAssurance is integrated
+                    quality_score=1.0,
                 )
             else:
-                # Failed request - use request data and calculated latency
                 latency_ms = (time.time() - start_time) * 1000
                 await self.performance_tracker.record_inference(
                     model_name=request.model_name,
                     latency_ms=latency_ms,
-                    cost_cents=0.0,  # No cost for failed requests
+                    cost_cents=0.0,
                     success=False,
-                    quality_score=0.0  # Failed requests have zero quality
+                    quality_score=0.0,
                 )
 
     def _get_provider(self, model_name: str) -> BaseProvider:

@@ -1,8 +1,6 @@
 import time
 import httpx
-from src.services.inference.providers.base import BaseProvider
-from src.models.requests import InferenceRequest
-from src.models.responses import InferenceResponse
+from src.services.inference.providers.base import BaseProvider, InferenceRequest, InferenceResponse
 
 class VLLMProvider(BaseProvider):
     def __init__(self, config: dict):

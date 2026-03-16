@@ -11,6 +11,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - ./src/infra/clickhouse/schemas:/docker-entrypoint-initdb.d:ro
+      - ./src/infra/clickhouse/users.xml:/etc/clickhouse-server/users.d/default-user.xml:ro
     environment:
       CLICKHOUSE_DB: llm_analytics
       CLICKHOUSE_USER: default
@@ -68,8 +69,9 @@ services:
       - llm_network
 
   # PyFlink Job Manager (optional - for running Flink jobs)
+  # Requires connector JARs: run src/infra/flink/download_connectors.sh first
   flink-jobmanager:
-    image: flink:1.17.1-scala_2.12
+    image: flink:2.2.0
     container_name: flink-jobmanager
     ports:
       - "8081:8081"
@@ -81,12 +83,13 @@ services:
         parallelism.default: 2
     volumes:
       - flink_data:/tmp
+      - ./src/infra/flink/jars:/opt/flink/usrlib:ro
     networks:
       - llm_network
 
   # PyFlink Task Manager
   flink-taskmanager:
-    image: flink:1.17.1-scala_2.12
+    image: flink:2.2.0
     container_name: flink-taskmanager
     depends_on:
       - flink-jobmanager
@@ -100,6 +103,7 @@ services:
         parallelism.default: 2
     volumes:
       - flink_data:/tmp
+      - ./src/infra/flink/jars:/opt/flink/usrlib:ro
     networks:
       - llm_network
 

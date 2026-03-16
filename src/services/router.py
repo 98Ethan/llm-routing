@@ -1,6 +1,7 @@
 import logging
 import time
-from typing import Dict
+import uuid
+from typing import Dict, Optional
 from openai import AsyncOpenAI
 
 from src.models.requests import QueryRequest
@@ -12,6 +13,9 @@ from src.services.inference.providers.base import InferenceRequest
 from src.services.analytics.quality_assurance import QualityAssurance
 from src.services.analytics.performance_tracker import PerformanceTracker
 from src.services.selector.selector import ModelSelector, SelectionContext
+from src.services.graph import build_router_graph
+from src.services.pipelines.producer import HighThroughputProducer
+from src.services.pipelines.events import QueryEvent
 from src.utils.config_loader import load_config
 from src.config.settings import settings
 
@@ -36,82 +40,128 @@ class RouterService:
             self.performance_tracker,
             self.compressor
         )
-        self.model_selector = ModelSelector(self.config)
+        self.model_selector = ModelSelector(self.config, self.performance_tracker)
         self.quality_assurance = QualityAssurance()
-        
+
+        # Build LangGraph pipeline
+        self.graph = build_router_graph(
+            classifier=self.classifier,
+            selector=self.model_selector,
+            compressor=self.compressor,
+            inference_engine=self.inference_engine,
+            quality_assurance=self.quality_assurance,
+        )
+
+        # Kafka producer (fire-and-forget event publishing) — created in initialize()
+        self.producer: Optional[HighThroughputProducer] = None
+
     async def initialize(self):
         """Initialize the router service."""
         logger.info("RouterService initializing...")
-        # TODO: Add any async initialization logic here
+        try:
+            self.producer = HighThroughputProducer(
+                bootstrap_servers=settings.kafka_bootstrap_servers,
+            )
+            await self.producer.start()
+        except Exception:
+            logger.warning("Kafka producer start failed — event publishing disabled", exc_info=True)
+            self.producer = None
         logger.info("RouterService initialized successfully")
-        
+
     async def cleanup(self):
         """Cleanup resources."""
         logger.info("RouterService shutting down...")
-        # TODO: Add cleanup logic here
+        if self.producer:
+            try:
+                await self.producer.stop()
+            except Exception:
+                logger.warning("Kafka producer stop failed")
         
     async def process_query(self, request: QueryRequest) -> QueryResponse:
-        """Process a user query through the complete pipeline."""
+        """Process a user query through the LangGraph pipeline."""
         start_time = time.time()
-        
+
         try:
-            # Step 1: Classify the query
-            classification_result = await self.classifier.classify(request.query)
-            logger.debug(f"Query classified as {classification_result.query_type} with confidence {classification_result.confidence}")
-            
-            # Step 2: Select model using ModelSelector
-            context = SelectionContext(
-                query_type=classification_result.query_type,
-                user_tier=request.user_tier,
-                confidence=classification_result.confidence,
-                estimated_tokens=len(request.query.split()) * 2,  # Rough estimate
-                max_latency_ms=None,  # Could be set based on user tier
-                priority="normal"
-            )
-            model_choice = await self.model_selector.select_model(context)
-            selected_model = model_choice.model
-            logger.debug(f"Selected model: {selected_model}")
-            
-            # Step 3: Create inference request
-            inference_request = InferenceRequest(
-                query=request.query,
-                model_name=selected_model,
-                max_tokens=request.max_tokens or 1000,
-                temperature=request.temperature or 0.7,
-                context=request.context,
-                user_id=request.user_id
-            )
-            
-            # Step 4: Get response from inference engine
-            inference_response = await self.inference_engine.process_request(inference_request)
-            
-            # Step 5: Assess quality of the response
-            quality_assessment = await self.quality_assurance.assess_quality(
-                query=request.query,
-                response=inference_response
-            )
-            
-            logger.debug(f"Quality assessment: {quality_assessment['quality_level']} (score: {quality_assessment['composite_score']:.2f})")
-            
-            # Step 6: Build final response
+            # Build initial state and invoke the graph
+            initial_state = {
+                "query": request.query,
+                "user_id": request.user_id,
+                "user_tier": request.user_tier.value,
+                "context": request.context,
+                "max_tokens": request.max_tokens or 1000,
+                "temperature": request.temperature or 0.7,
+                "retry_count": 0,
+                "start_time": start_time,
+            }
+
+            result = await self.graph.ainvoke(initial_state)
+            response: QueryResponse = result["response"]
+
+            selected_model = result.get("selected_model", "unknown")
+            classification = result.get("classification")
+            query_type = classification.query_type.value if classification else "unknown"
             total_time_ms = int((time.time() - start_time) * 1000)
-            
-            response = QueryResponse(
-                response_text=inference_response.response_text,
-                model_used=inference_response.model_name,
+
+            logger.info("Query processed successfully in %dms using %s", total_time_ms, selected_model)
+
+            # Publish event (fire-and-forget)
+            await self._publish_event(
+                request=request,
+                selected_model=selected_model,
+                query_type=query_type,
                 processing_time_ms=total_time_ms,
-                cost_cents=int(inference_response.cost_cents),
-                cached=inference_response.cached
+                cost_cents=response.cost_cents,
+                success=True,
             )
-            
-            logger.info(f"Query processed successfully in {total_time_ms}ms using {selected_model}")
+
             return response
-            
+
         except Exception as e:
-            logger.error(f"Error processing query: {e}")
+            logger.error("Error processing query: %s", e)
+            total_time_ms = int((time.time() - start_time) * 1000)
+            await self._publish_event(
+                request=request,
+                selected_model="unknown",
+                query_type="unknown",
+                processing_time_ms=total_time_ms,
+                cost_cents=0,
+                success=False,
+                error_code=type(e).__name__,
+            )
             raise
     
     
+    async def _publish_event(
+        self,
+        request: QueryRequest,
+        selected_model: str,
+        query_type: str,
+        processing_time_ms: int,
+        cost_cents: int,
+        success: bool,
+        error_code: Optional[str] = None,
+    ) -> None:
+        if not self.producer:
+            return
+        try:
+            event = QueryEvent(
+                query_id=uuid.uuid4().hex,
+                timestamp=int(time.time() * 1000),
+                user_id=request.user_id,
+                query_text=request.query,
+                query_type=query_type,
+                context_length=len(request.context) if request.context else 0,
+                selected_model=selected_model,
+                routing_reasoning="multi-stage classifier + weighted selector",
+                processing_time_ms=processing_time_ms,
+                cost_cents=cost_cents,
+                success=success,
+                error_code=error_code,
+            )
+            await self.producer.publish_query_event(event)
+        except Exception:
+            logger.warning("Failed to publish query event to Kafka", exc_info=True)
+
     def get_performance_summary(self, model_name: str, window: str = "medium") -> Dict:
         """Get performance summary for a model."""
         return self.inference_engine.get_performance_summary(model_name, window)

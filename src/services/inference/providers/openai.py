@@ -8,9 +8,10 @@ class OpenAIProvider(BaseProvider):
         
         # dollars per token
         self.model_costs = {
-            'gpt-4': {'input': 0.00003, 'output': 0.00006},
-            'gpt-4-turbo': {'input': 0.00001, 'output': 0.00003},
-            'gpt-3.5-turbo': {'input': 0.0000015, 'output': 0.000002},
+            'gpt-4.1': {'input': 0.000002, 'output': 0.000008},
+            'gpt-4.1-mini': {'input': 0.0000004, 'output': 0.0000016},
+            'o3': {'input': 0.000002, 'output': 0.000008},
+            'o3-mini': {'input': 0.0000011, 'output': 0.0000044},
         }
 
     async def generate_response(self, request: InferenceRequest) -> InferenceResponse:

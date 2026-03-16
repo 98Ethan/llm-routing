@@ -6,8 +6,9 @@ class AnthropicProvider(BaseProvider):
     def __init__(self, config: dict):
         self.client = AsyncAnthropic(api_key=config['api_key'])
         self.model_costs = {
-            'claude-3.5-sonnet': {'input': 0.000003, 'output': 0.000015},
-            'claude-3-haiku': {'input': 0.00000025, 'output': 0.00000125},
+            'claude-opus-4-6': {'input': 0.000015, 'output': 0.000075},
+            'claude-sonnet-4-6': {'input': 0.000003, 'output': 0.000015},
+            'claude-haiku-4-5': {'input': 0.000001, 'output': 0.000005},
         }
 
     async def generate_response(self, request: InferenceRequest) -> InferenceResponse:

@@ -1,6 +1,7 @@
 from typing import List, Optional
 
-from pydantic import BaseSettings, Field
+from pydantic import Field
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
@@ -27,9 +28,18 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = Field(None, env="OPENAI_API_KEY")
     anthropic_api_key: Optional[str] = Field(None, env="ANTHROPIC_API_KEY")
 
+    # AWS Bedrock (uses IAM credentials, no API key needed)
+    aws_region: str = Field(default="us-east-1", env="AWS_REGION")
+    aws_profile: Optional[str] = Field(None, env="AWS_PROFILE")
+
     # Model Configuration
-    default_model: str = Field(default="gpt-3.5-turbo", env="DEFAULT_MODEL")
+    default_model: str = Field(default="us.anthropic.claude-sonnet-4-6", env="DEFAULT_MODEL")
     max_tokens_default: int = Field(default=1000, env="MAX_TOKENS_DEFAULT")
+
+    # LangSmith tracing
+    langsmith_api_key: Optional[str] = Field(None, env="LANGSMITH_API_KEY")
+    langsmith_project: str = Field(default="llm-routing", env="LANGSMITH_PROJECT")
+    langsmith_tracing_enabled: bool = Field(default=False, env="LANGSMITH_TRACING_ENABLED")
 
     class Config:
         env_file = ".env"

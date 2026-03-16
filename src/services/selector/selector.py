@@ -2,6 +2,7 @@ import math
 from src.models.classification import QueryType
 from ...models.requests import UserTier
 from ..models import ModelConfig, model_registry
+from ..analytics.performance_tracker import PerformanceTracker
 from dataclasses import dataclass
 from typing import Optional, List
 
@@ -32,7 +33,7 @@ CAPABILITY_REQUIREMENTS = {
     },
     QueryType.CREATIVE_WRITING: {
         "required": ["creative"],
-        "preferred": ["storytelling", "language"],
+        "preferred": ["language", "deep_reasoning"],
         "context_length": 6000,
     },
     QueryType.GENERAL_CHAT: {
@@ -49,8 +50,9 @@ TIER_COST_MULTIPLIERS = {
 }
 
 class ModelSelector:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, performance_tracker: Optional[PerformanceTracker] = None):
         self.config = config
+        self.performance_tracker = performance_tracker
         self.weights = {
             "capability": 0.35,
             "cost": 0.25,
@@ -71,10 +73,23 @@ class ModelSelector:
         if scores:
             return ModelChoice(model=scores[0][0].name, score=scores[0][1])
         else:
-            # Fallback to default
-            default_model = self.config.get("inference", {}).get("default_model", "o3-mini")
-            return ModelChoice(model=default_model, score=0.5)
+            # Fallback to tiered default based on query type
+            return ModelChoice(model=self._get_default_model(context.query_type), score=0.5)
     
+    # Maps query types to which tiered default to use
+    _QUERY_TYPE_DEFAULTS = {
+        QueryType.CODE_GENERATION: "fast",
+        QueryType.DATA_ANALYSIS: "reasoning",
+        QueryType.CREATIVE_WRITING: "reasoning",
+        QueryType.GENERAL_CHAT: "cheap",
+    }
+
+    def _get_default_model(self, query_type: QueryType) -> str:
+        defaults = self.config.get("inference", {}).get("default_models", {})
+        tier = self._QUERY_TYPE_DEFAULTS.get(query_type, "fast")
+        fallback = self.config.get("inference", {}).get("default_model", "us.anthropic.claude-sonnet-4-6")
+        return defaults.get(tier, fallback)
+
     async def _get_healthy_models(self) -> List[ModelConfig]:
         """Get all healthy models. For now, assume all models are healthy."""
         all_models = model_registry.get_all_models()
@@ -83,16 +98,10 @@ class ModelSelector:
     def _calculate_composite_score(self, model: ModelConfig, context: SelectionContext) -> float:
         capability_score = self._score_capability_match(model, context)
         cost_score = self._score_cost_efficiency(model, context)
-        # TODO: Implement these methods later
-        # performance_score = await self._score_performance(model, context)
-        # availability_score = await self._score_availability(model)
-        # quality_score = self._score_quality(model, context.query_type)
-        
-        # Temporary default scores
-        performance_score = 0.8
+        performance_score = self._score_performance(model, context)
         availability_score = 1.0
         quality_score = 0.8
-        
+
         return (
             capability_score * self.weights["capability"]
             + cost_score * self.weights["cost"]
@@ -148,35 +157,24 @@ class ModelSelector:
         output_cost = output_tokens * model.cost_per_output_token * 100
         return input_cost + output_cost
     
-    async def _score_performance(
+    def _score_performance(
         self, model: ModelConfig, context: SelectionContext
     ) -> float:
-        recent_latency = await self.metrics.get_avg_latency(model.name)
-        current_load = await self.load_monitor.get_load(model.name)
+        if not self.performance_tracker:
+            return 0.5
 
-        # Check hard constraints
-        if context.max_latency_ms and recent_latency > context.max_latency_ms:
-            return 0.0
+        summary = self.performance_tracker.get_performance_summary(model.name, "medium")
+        if not summary:
+            return 0.5  # Neutral when no data
 
-        # Score latency (lower is better)
-        latency_score = max(0, 1.0 - (recent_latency / 10000))
-        # Score current load (lower is better)
-        load_score = max(0, 1.0 - (current_load / model.max_concurrent))
+        success_rate = summary.get("success_rate", 0.5)
+        avg_latency_ms = summary.get("avg_latency_ms", 5000)
 
-        # Weight by priority
-        if context.priority == "critical":
-            return latency_score * 0.8 + load_score * 0.2
-        return latency_score * 0.6 + load_score * 0.4
-    
+        # Use tier-specific SLA or config default
+        latency_slas = self.config.get("policies", {}).get("latency_slas", {})
+        tier_str = context.user_tier.value if hasattr(context.user_tier, "value") else str(context.user_tier).lower()
+        latency_sla = context.max_latency_ms or latency_slas.get(tier_str, 10000)
 
+        latency_score = max(0.0, 1.0 - (avg_latency_ms / latency_sla))
+        return 0.6 * success_rate + 0.4 * latency_score
 
-
-
-
-# When multiple models have similar scores, distribute load across them.
-async def balance_selection(self, top_models: List[ModelConfig]) -> ModelConfig:
-    loads = {}
-    for model in top_models:
-        loads[model.name] = await self.load_monitor.get_load(model.name)
-    # Select the least loaded model among the tied candidates.
-    return min(top_models, key=lambda m: loads[m.name])
