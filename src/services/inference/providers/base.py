@@ -18,6 +18,8 @@ class InferenceResponse:
     model_name: str
     provider: str
     tokens_used: int
+    input_tokens: int
+    output_tokens: int
     cost_cents: float
     latency_ms: float
     cached: bool = False
@@ -32,7 +34,3 @@ class BaseProvider(ABC):
     async def health_check(self) -> bool:
         pass
 
-    @abstractmethod
-    def _calculate_cost(self, usage, model_name: str) -> float:
-        """Calculate cost in cents based on token usage and model pricing."""
-        pass

@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import Dict, Optional
+from typing import Optional
 
 import aioboto3
 from src.services.inference.providers.base import BaseProvider, InferenceRequest, InferenceResponse
@@ -23,19 +23,6 @@ class BedrockProvider(BaseProvider):
         self._client = None
         self._client_ctx = None
 
-        # Bedrock pricing (dollars per token) — on-demand, Mar 2026
-        self.model_costs: Dict[str, Dict[str, float]] = {
-            # Anthropic Claude 4.x (cross-region inference profiles)
-            "us.anthropic.claude-sonnet-4-6":              {"input": 0.000003, "output": 0.000015},
-            "us.anthropic.claude-haiku-4-5-20251001:0":    {"input": 0.000001, "output": 0.000005},
-            "us.anthropic.claude-opus-4-6":                {"input": 0.000015, "output": 0.000075},
-            # Amazon Nova
-            "amazon.nova-premier-v1:0":                   {"input": 0.0000025, "output": 0.0000125},
-            "amazon.nova-2-lite-v1:0":                    {"input": 0.00000033, "output": 0.00000275},
-            "amazon.nova-pro-v1:0":                       {"input": 0.0000008, "output": 0.0000032},
-            "amazon.nova-lite-v1:0":                      {"input": 0.00000006, "output": 0.00000024},
-            "amazon.nova-micro-v1:0":                     {"input": 0.000000035, "output": 0.00000014},
-        }
 
     async def _ensure_client(self):
         """Lazily create the async bedrock-runtime client."""
@@ -68,14 +55,15 @@ class BedrockProvider(BaseProvider):
         usage = response.get("usage", {})
         input_tokens = usage.get("inputTokens", 0)
         output_tokens = usage.get("outputTokens", 0)
-        cost = self._calculate_cost(usage, request.model_name)
 
         return InferenceResponse(
             response_text=output_text,
             model_name=request.model_name,
             provider="bedrock",
             tokens_used=input_tokens + output_tokens,
-            cost_cents=cost,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_cents=0.0,
             latency_ms=latency,
         )
 
@@ -91,17 +79,6 @@ class BedrockProvider(BaseProvider):
         except Exception:
             logger.warning("Bedrock health check failed", exc_info=True)
             return False
-
-    def _calculate_cost(self, usage: dict, model_name: str) -> float:
-        """Calculate cost in cents based on token usage and model pricing."""
-        costs = self.model_costs.get(model_name)
-        if not costs:
-            return 0.0
-        input_tokens = usage.get("inputTokens", 0)
-        output_tokens = usage.get("outputTokens", 0)
-        input_cost = input_tokens * costs["input"]
-        output_cost = output_tokens * costs["output"]
-        return (input_cost + output_cost) * 100
 
     async def close(self) -> None:
         """Close the underlying aiohttp session."""

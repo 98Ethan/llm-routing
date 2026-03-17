@@ -62,7 +62,7 @@ class InferenceEngine:
             if provider_name in iam_providers:
                 # IAM-based providers use boto3 session credentials
                 provider_config = {
-                    "aws_region": getattr(settings, "aws_region", "us-east-1"),
+                    "aws_region": getattr(settings, "aws_region", "us-east-2"),
                     "aws_profile": getattr(settings, "aws_profile", None),
                 }
             else:
@@ -105,6 +105,11 @@ class InferenceEngine:
         try:
             provider = self._get_provider(request.model_name)
             response = await provider.generate_response(request)
+
+            # Calculate cost centrally from ModelRegistry (single source of truth)
+            response.cost_cents = self._calculate_cost(
+                request.model_name, response.input_tokens, response.output_tokens
+            )
 
             # Record success on circuit breaker
             if provider_name:
@@ -155,6 +160,17 @@ class InferenceEngine:
             raise ValueError(f"Provider '{provider_name}' not initialized.")
 
         return provider
+
+    @staticmethod
+    def _calculate_cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
+        """Calculate cost in cents using ModelRegistry pricing (single source of truth)."""
+        all_models = model_registry.get_all_models()
+        model = all_models.get(model_name)
+        if not model:
+            return 0.0
+        input_cost = input_tokens * model.cost_per_input_token
+        output_cost = output_tokens * model.cost_per_output_token
+        return (input_cost + output_cost) * 100  # dollars to cents
 
     def get_performance_summary(self, model_name: str, window: str = "medium"):
         """Get performance summary for a specific model."""

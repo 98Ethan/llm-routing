@@ -21,12 +21,17 @@ class VLLMProvider(BaseProvider):
         response = await self.client.post("/v1/completions", json=payload)
         data = response.json()
         latency = (time.perf_counter() - start_time) * 1000
+        usage = data["usage"]
+        input_tokens = usage.get("prompt_tokens", 0)
+        output_tokens = usage.get("completion_tokens", 0)
         return InferenceResponse(
             response_text=data["choices"][0]["text"],
             model_name=request.model_name,
             provider="vllm",
-            tokens_used=data["usage"]["total_tokens"],
-            cost_cents=0.0,  # Self-hosted
+            tokens_used=input_tokens + output_tokens,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_cents=0.0,
             latency_ms=latency,
         )
 
