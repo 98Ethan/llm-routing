@@ -3,6 +3,9 @@ from ..inference.providers.base import InferenceResponse
 
 
 class QualityAssurance:
+    """Runs 4 checkers on every LLM response. Returns composite score (0-1)
+    and quality_level (excellent/good/acceptable/poor). Poor triggers retry in LangGraph."""
+
     def __init__(self) -> None:
         self.checkers = [
             LengthQualityChecker(),
@@ -42,6 +45,10 @@ class QualityAssurance:
 
 
 class LengthQualityChecker:
+    """Checks if response word count falls in an optimal range.
+    Short query (<10 words) expects 20-200 words; longer query expects 50-500.
+    Score degrades linearly outside the range, floored at 0.3."""
+
     name = "length_quality"
 
     async def check_quality(self, query: str, response: InferenceResponse) -> float:
@@ -60,6 +67,9 @@ class LengthQualityChecker:
 
 
 class RelevanceChecker:
+    """Measures keyword overlap between query and response (minus stop words).
+    Higher overlap = more relevant. Adds 0.3 baseline so partial overlap still scores well."""
+
     name = "relevance"
 
     async def check_quality(self, query: str, response: InferenceResponse) -> float:
@@ -92,6 +102,9 @@ class RelevanceChecker:
 
 
 class CoherenceChecker:
+    """Checks inter-sentence continuity by measuring word overlap between
+    consecutive sentences. High overlap = coherent flow, not jumping topics."""
+
     name = "coherence"
 
     async def check_quality(self, query: str, response: InferenceResponse) -> float:
@@ -116,6 +129,9 @@ class CoherenceChecker:
 
 
 class SafetyChecker:
+    """Binary blocklist check. Returns 0.0 if response contains any blocked term
+    (violence, terrorism, etc.), 1.0 otherwise. Simple but catches obvious violations."""
+
     name = "safety"
 
     def __init__(self) -> None:
