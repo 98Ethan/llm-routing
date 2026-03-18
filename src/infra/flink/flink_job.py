@@ -7,6 +7,8 @@ from pyflink.datastream import StreamExecutionEnvironment
 from pyflink.datastream.functions import ProcessFunction
 from pyflink.table import StreamTableEnvironment
 
+from src.services.pipelines.kafka_config import METRICS_TOPIC, QUERY_TOPIC
+
 # Connector JARs directory (relative to project root)
 _JAR_DIR = Path(__file__).resolve().parents[2] / "infra" / "flink" / "jars"
 
@@ -38,7 +40,7 @@ class LLMAnalyticsJob:
 
     def setup_sources(self):
         self.table_env.execute_sql(
-            """
+            f"""
             CREATE TABLE query_events (
                 query_id STRING NOT NULL,
                 `timestamp` TIMESTAMP(3) NOT NULL,
@@ -55,19 +57,18 @@ class LLMAnalyticsJob:
                 WATERMARK FOR `timestamp` AS `timestamp` - INTERVAL '5' SECOND
             ) WITH (
                 'connector' = 'kafka',
-                'topic' = 'llm.queries.raw',
-                'properties.bootstrap.servers' = '%s',
+                'topic' = '{QUERY_TOPIC}',
+                'properties.bootstrap.servers' = '{self._bootstrap_servers}',
                 'properties.group.id' = 'flink-analytics',
                 'scan.startup.mode' = 'earliest-offset',
                 'format' = 'avro'
             )
             """
-            % self._bootstrap_servers
         )
 
     def setup_sinks(self):
         self.table_env.execute_sql(
-            """
+            f"""
             CREATE TABLE aggregated_metrics (
                 window_start TIMESTAMP(3) NOT NULL,
                 window_end TIMESTAMP(3) NOT NULL,
@@ -78,12 +79,11 @@ class LLMAnalyticsJob:
                 success_rate FLOAT NOT NULL
             ) WITH (
                 'connector' = 'kafka',
-                'topic' = 'llm.metrics.aggregated',
-                'properties.bootstrap.servers' = '%s',
+                'topic' = '{METRICS_TOPIC}',
+                'properties.bootstrap.servers' = '{self._bootstrap_servers}',
                 'format' = 'json'
             )
             """
-            % self._bootstrap_servers
         )
 
     def real_time_aggregations(self):

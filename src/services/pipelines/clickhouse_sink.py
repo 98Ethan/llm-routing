@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any, Dict, List, Optional
 
@@ -46,8 +46,13 @@ class ClickHouseSink:
             QUERY_TOPIC,
             bootstrap_servers=self._bootstrap_servers,
             group_id=self._group_id,
+            # If this consumer starts fresh (no committed offset), read from the beginning.
             auto_offset_reset="earliest",
+            # We commit offsets manually AFTER a successful ClickHouse insert.
+            # This gives at-least-once delivery: if we crash before commit(),
+            # Kafka redelivers those messages on restart. Data may duplicate but never lost.
             enable_auto_commit=False,
+            # Cap how many messages getmany() returns per call — matches our batch size.
             max_poll_records=BATCH_SIZE,
             value_deserializer=self._avro_deserializer,
         )
@@ -57,6 +62,7 @@ class ClickHouseSink:
 
     async def stop(self) -> None:
         self._running = False
+        # Drain any remaining rows so we don't lose data on graceful shutdown.
         if self._batch:
             await self._flush()
         if self._consumer:
@@ -64,23 +70,40 @@ class ClickHouseSink:
         logger.info("ClickHouseSink consumer stopped")
 
     async def run(self) -> None:
-        """Main consume loop — call after start()."""
+        """Main consume loop — call after start().
+
+        Batching strategy: accumulate rows in memory, flush to ClickHouse when
+        EITHER the batch hits 100 rows OR 5 seconds have elapsed (whichever
+        comes first). ClickHouse is columnar OLAP — it creates a new "part" per
+        INSERT, so batching avoids excessive small-part merges.
+        """
         last_flush = asyncio.get_event_loop().time()
 
         while self._running:
             try:
+                # getmany() pulls up to max_poll_records (100) messages.
+                # If Kafka has fewer available, it BLOCKS up to timeout_ms (5s)
+                # then returns whatever it has (possibly empty).
+                # This serves double duty: fetch messages AND act as the timer
+                # for the flush interval — no separate sleep() needed.
                 records = await self._consumer.getmany(
                     timeout_ms=int(FLUSH_INTERVAL_SECONDS * 1000)
                 )
+                # records is {TopicPartition: [messages]} — iterate all partitions.
                 for _tp, messages in records.items():
                     for msg in messages:
+                        # msg.value is already a Python dict (deserialized by _avro_deserializer).
                         self._batch.append(msg.value)
 
                 now = asyncio.get_event_loop().time()
+                # Flush trigger: batch full (high traffic) OR timer expired (low traffic).
                 if len(self._batch) >= BATCH_SIZE or (
                     self._batch and now - last_flush >= FLUSH_INTERVAL_SECONDS
                 ):
                     await self._flush()
+                    # Only commit offsets AFTER successful flush — this is the
+                    # at-least-once guarantee. If we crash before this line,
+                    # Kafka will redeliver the unflushed messages.
                     await self._consumer.commit()
                     last_flush = now
 
@@ -97,11 +120,14 @@ class ClickHouseSink:
         return schemaless_reader(buffer, self._parsed_schema)
 
     async def _flush(self) -> None:
+        """Convert buffered events to ClickHouse rows and bulk-insert."""
         if not self._batch:
             return
 
+        # Transform Avro dicts → ClickHouse row dicts (schema mapping + defaults).
         rows = [self._map_to_row(event) for event in self._batch]
         count = len(rows)
+        # Clear batch before the insert so we don't double-write on retry.
         self._batch.clear()
 
         try:
@@ -114,7 +140,7 @@ class ClickHouseSink:
     def _map_to_row(event: Dict[str, Any]) -> Dict[str, Any]:
         """Map a deserialized QueryEvent to the query_logs column set."""
         ts = event.get("timestamp", 0)
-        dt = datetime.utcfromtimestamp(ts / 1000) if ts else datetime.utcnow()
+        dt = datetime.fromtimestamp(ts / 1000, tz=timezone.utc) if ts else datetime.now(tz=timezone.utc)
 
         return {
             "query_id": event.get("query_id", ""),
@@ -148,12 +174,18 @@ class ClickHouseSink:
         }
 
     async def _insert_rows(self, rows: List[Dict[str, Any]]) -> None:
-        """Insert rows into ClickHouse via HTTP interface."""
+        """Insert rows into ClickHouse via its HTTP interface.
+
+        Unlike PostgreSQL (binary protocol + connection pool), ClickHouse accepts
+        plain SQL over HTTP POST. We build a single INSERT ... VALUES statement
+        with all rows and POST it — no driver or connection pool needed.
+        """
         import aiohttp
 
         columns = list(rows[0].keys())
         col_header = ",".join(columns)
 
+        # Build: INSERT INTO ... VALUES (row1), (row2), ... (rowN)
         value_lines: List[str] = []
         for row in rows:
             vals = []
