@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     # LangSmith tracing
     langsmith_api_key: Optional[str] = Field(None, env="LANGSMITH_API_KEY")
     langsmith_project: str = Field(default="llm-routing", env="LANGSMITH_PROJECT")
-    langsmith_tracing_enabled: bool = Field(default=False, env="LANGSMITH_TRACING_ENABLED")
+    langsmith_tracing: bool = Field(default=False, env="LANGSMITH_TRACING")
 
     class Config:
         env_file = ".env"

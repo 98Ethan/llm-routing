@@ -8,6 +8,31 @@ import uvicorn
 from redis.asyncio import Redis
 
 from src.config.settings import settings
+
+logger = logging.getLogger(__name__)
+
+
+def _configure_langsmith() -> None:
+    """Set LangSmith env vars before LangGraph initializes (avoids caching issues)."""
+    import os
+
+    if not (settings.langsmith_tracing and settings.langsmith_api_key):
+        logger.info("LangSmith tracing disabled")
+        return
+
+    os.environ["LANGSMITH_TRACING"] = "true"
+    os.environ["LANGSMITH_API_KEY"] = settings.langsmith_api_key
+    os.environ["LANGSMITH_PROJECT"] = settings.langsmith_project
+
+    logger.info(
+        "LangSmith tracing enabled (project=%s)",
+        settings.langsmith_project,
+    )
+
+
+# Configure LangSmith BEFORE importing LangGraph-dependent modules
+_configure_langsmith()
+
 from src.models.requests import QueryRequest
 from src.models.responses import QueryResponse
 from src.services.router import RouterService
@@ -15,8 +40,6 @@ from src.services.middleware.quota import QuotaMiddleware
 from src.services.pipelines.clickhouse_sink import ClickHouseSink
 from src.services.pipelines.metrics_sink import MetricsSink
 from src.utils.config_loader import load_config
-
-logger = logging.getLogger(__name__)
 
 # Dependency injection
 router_service = RouterService()
@@ -26,22 +49,12 @@ clickhouse_sink: ClickHouseSink | None = None
 metrics_sink: MetricsSink | None = None
 _sink_tasks: list[asyncio.Task] = []
 
-def _configure_langsmith() -> None:
-    """Set LangSmith env vars so LangGraph auto-traces when enabled."""
-    import os
-    if settings.langsmith_tracing_enabled and settings.langsmith_api_key:
-        os.environ["LANGSMITH_API_KEY"] = settings.langsmith_api_key
-        os.environ["LANGSMITH_PROJECT"] = settings.langsmith_project
-        os.environ["LANGSMITH_TRACING_V2"] = "true"
-        logger.info("LangSmith tracing enabled (project=%s)", settings.langsmith_project)
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global clickhouse_sink, metrics_sink
 
     # Startup
-    _configure_langsmith()
     await router_service.initialize()
     await _start_sinks()
     yield

@@ -37,8 +37,9 @@ dependencies = [
     # ML / NLP
     "sentence-transformers>=3.0",
 
-    # Workflow
+    # Workflow & observability
     "langgraph>=0.2",
+    "langsmith>=0.1.0",
 ]
 
 [project.optional-dependencies]
