@@ -140,7 +140,7 @@ inference:
       max_context: 200000
       capabilities: ["cheap", "fast", "language"]
 
-    us.anthropic.claude-opus-4-6:
+    us.anthropic.claude-opus-4-6-v1:
       provider: "bedrock"
       cost_per_input_token: 0.000015      # $15.00 per MTok
       cost_per_output_token: 0.000075     # $75.00 per MTok
