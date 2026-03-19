@@ -29,7 +29,7 @@ CREATE TABLE llm_analytics.query_logs (
     tokens_total UInt32 ALIAS tokens_input + tokens_output,
 
     -- Cost analysis
-    cost_cents UInt32,
+    cost_cents Float32,
     cost_per_token Float32,
 
     -- Quality and success

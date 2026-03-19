@@ -12,7 +12,7 @@
     {"name": "selected_model", "type": "string"},
     {"name": "routing_reasoning", "type": "string"},
     {"name": "processing_time_ms", "type": "int"},
-    {"name": "cost_cents", "type": "int"},
+    {"name": "cost_cents", "type": "float"},
     {"name": "success", "type": "boolean"},
     {"name": "error_code", "type": ["null", "string"], "default": null}
   ]

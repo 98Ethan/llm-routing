@@ -132,7 +132,7 @@ class RouterService:
         selected_model: str,
         query_type: str,
         processing_time_ms: int,
-        cost_cents: int,
+        cost_cents: float,
         success: bool,
         error_code: Optional[str] = None,
     ) -> None:

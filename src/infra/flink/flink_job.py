@@ -51,7 +51,7 @@ class LLMAnalyticsJob:
                 selected_model STRING NOT NULL,
                 routing_reasoning STRING NOT NULL,
                 processing_time_ms INT NOT NULL,
-                cost_cents INT NOT NULL,
+                cost_cents FLOAT NOT NULL,
                 success BOOLEAN NOT NULL,
                 error_code STRING,
                 WATERMARK FOR `timestamp` AS `timestamp` - INTERVAL '5' SECOND
