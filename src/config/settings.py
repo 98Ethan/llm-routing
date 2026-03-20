@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     default_model: str = Field(default="us.anthropic.claude-sonnet-4-6", env="DEFAULT_MODEL")
     max_tokens_default: int = Field(default=1000, env="MAX_TOKENS_DEFAULT")
 
+    # OpenTelemetry
+    otel_exporter_otlp_endpoint: Optional[str] = Field(None, env="OTEL_EXPORTER_OTLP_ENDPOINT")
+
     # LangSmith tracing
     langsmith_api_key: Optional[str] = Field(None, env="LANGSMITH_API_KEY")
     langsmith_project: str = Field(default="llm-routing", env="LANGSMITH_PROJECT")

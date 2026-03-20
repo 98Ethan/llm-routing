@@ -27,8 +27,10 @@ from src.services.inference.inference_engine import InferenceEngine
 from src.services.inference.providers.base import InferenceRequest, InferenceResponse
 from src.services.analytics.quality_assurance import QualityAssurance
 from src.services.selector.selector import ModelSelector, SelectionContext
+from src.utils.metrics import get_tracer
 
 logger = logging.getLogger(__name__)
+tracer = get_tracer(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -71,64 +73,81 @@ def build_router_graph(
     # -- Node functions -----------------------------------------------------
 
     async def classify(state: RouterState) -> dict:
-        result = await classifier.classify(state["query"])
-        logger.debug("Classified as %s (confidence=%.2f)", result.query_type, result.confidence)
+        with tracer.start_as_current_span("classify") as span:
+            result = await classifier.classify(state["query"])
+            span.set_attribute("query_type", result.query_type.value)
+            span.set_attribute("confidence", result.confidence)
+            logger.debug("Classified as %s (confidence=%.2f)", result.query_type, result.confidence)
 
-        if result.confidence < 0.5:
-            logger.warning(
-                "Low classification confidence (%.2f) — would interrupt for human review",
-                result.confidence,
-            )
+            if result.confidence < 0.5:
+                logger.warning(
+                    "Low classification confidence (%.2f) — would interrupt for human review",
+                    result.confidence,
+                )
 
-        return {"classification": result}
+            return {"classification": result}
 
     async def select_model(state: RouterState) -> dict:
-        classification: ClassificationResult = state["classification"]
-        user_tier_str = state.get("user_tier", "free")
-        user_tier = UserTier(user_tier_str)
+        with tracer.start_as_current_span("select_model") as span:
+            classification: ClassificationResult = state["classification"]
+            user_tier_str = state.get("user_tier", "free")
+            user_tier = UserTier(user_tier_str)
 
-        context = SelectionContext(
-            query_type=classification.query_type,
-            user_tier=user_tier,
-            confidence=classification.confidence,
-            estimated_tokens=len(state["query"].split()) * 2,
-            max_latency_ms=None,
-            priority="normal",
-        )
-        choice = await selector.select_model(context)
-        logger.debug("Selected model: %s (score=%.3f)", choice.model, choice.score)
-        return {"selected_model": choice.model, "model_score": choice.score}
+            context = SelectionContext(
+                query_type=classification.query_type,
+                user_tier=user_tier,
+                confidence=classification.confidence,
+                estimated_tokens=len(state["query"].split()) * 2,
+                max_latency_ms=None,
+                priority="normal",
+            )
+            choice = await selector.select_model(context)
+            span.set_attribute("model", choice.model)
+            span.set_attribute("score", choice.score)
+            logger.debug("Selected model: %s (score=%.3f)", choice.model, choice.score)
+            return {"selected_model": choice.model, "model_score": choice.score}
 
     async def compress_context(state: RouterState) -> dict:
-        ctx = state.get("context")
-        if ctx and len(ctx) > 10_000:
-            compressed = await compressor.compress(ctx)
-            return {"context": compressed}
-        return {}
+        with tracer.start_as_current_span("compress_context") as span:
+            ctx = state.get("context")
+            if ctx and len(ctx) > 10_000:
+                compressed = await compressor.compress(ctx)
+                span.set_attribute("compressed", True)
+                return {"context": compressed}
+            span.set_attribute("compressed", False)
+            return {}
 
     async def infer(state: RouterState) -> dict:
-        request = InferenceRequest(
-            query=state["query"],
-            model_name=state["selected_model"],
-            max_tokens=state.get("max_tokens", 1000),
-            temperature=state.get("temperature", 0.7),
-            context=state.get("context"),
-            user_id=state.get("user_id", ""),
-        )
-        response = await inference_engine.process_request(request)
-        return {"inference_response": response}
+        with tracer.start_as_current_span("infer") as span:
+            request = InferenceRequest(
+                query=state["query"],
+                model_name=state["selected_model"],
+                max_tokens=state.get("max_tokens", 1000),
+                temperature=state.get("temperature", 0.7),
+                context=state.get("context"),
+                user_id=state.get("user_id", ""),
+            )
+            response = await inference_engine.process_request(request)
+            span.set_attribute("model", response.model_name)
+            span.set_attribute("tokens_in", response.input_tokens)
+            span.set_attribute("tokens_out", response.output_tokens)
+            span.set_attribute("latency_ms", response.latency_ms)
+            return {"inference_response": response}
 
     async def quality_check(state: RouterState) -> dict:
-        assessment = await quality_assurance.assess_quality(
-            query=state["query"],
-            response=state["inference_response"],
-        )
-        logger.debug(
-            "Quality: %s (score=%.2f)",
-            assessment["quality_level"],
-            assessment["composite_score"],
-        )
-        return {"quality_assessment": assessment}
+        with tracer.start_as_current_span("quality_check") as span:
+            assessment = await quality_assurance.assess_quality(
+                query=state["query"],
+                response=state["inference_response"],
+            )
+            span.set_attribute("quality_level", assessment["quality_level"])
+            span.set_attribute("composite_score", assessment["composite_score"])
+            logger.debug(
+                "Quality: %s (score=%.2f)",
+                assessment["quality_level"],
+                assessment["composite_score"],
+            )
+            return {"quality_assessment": assessment}
 
     def route_on_quality(state: RouterState) -> str:
         assessment = state.get("quality_assessment", {})
@@ -143,18 +162,23 @@ def build_router_graph(
         return {"retry_count": state.get("retry_count", 0) + 1}
 
     async def build_response(state: RouterState) -> dict:
-        inf: InferenceResponse = state["inference_response"]
-        start = state.get("start_time", time.time())
-        total_ms = int((time.time() - start) * 1000)
+        with tracer.start_as_current_span("build_response"):
+            inf: InferenceResponse = state["inference_response"]
+            start = state.get("start_time", time.time())
+            total_ms = int((time.time() - start) * 1000)
 
-        response = QueryResponse(
-            response_text=inf.response_text,
-            model_used=inf.model_name,
-            processing_time_ms=total_ms,
-            cost_cents=int(inf.cost_cents),
-            cached=inf.cached,
-        )
-        return {"response": response}
+            classification = state.get("classification")
+            query_type = classification.query_type.value if classification else ""
+
+            response = QueryResponse(
+                response_text=inf.response_text,
+                model_used=inf.model_name,
+                query_type=query_type,
+                processing_time_ms=total_ms,
+                cost_cents=inf.cost_cents,
+                cached=inf.cached,
+            )
+            return {"response": response}
 
     # -- Assemble graph -----------------------------------------------------
 

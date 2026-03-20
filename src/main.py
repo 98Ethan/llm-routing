@@ -33,6 +33,8 @@ def _configure_langsmith() -> None:
 # Configure LangSmith BEFORE importing LangGraph-dependent modules
 _configure_langsmith()
 
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
 from src.models.requests import QueryRequest
 from src.models.responses import QueryResponse
 from src.services.router import RouterService
@@ -40,6 +42,7 @@ from src.services.middleware.quota import QuotaMiddleware
 from src.services.pipelines.clickhouse_sink import ClickHouseSink
 from src.services.pipelines.metrics_sink import MetricsSink
 from src.utils.config_loader import load_config
+import src.utils.metrics  # noqa: F401 — initializes OTel tracer provider on import
 
 # Dependency injection
 router_service = RouterService()
@@ -118,6 +121,9 @@ app = FastAPI(
     description="Enterprise-grade LLM routing platform",
     lifespan=lifespan,
 )
+
+# OTel auto-instrumentation — creates HTTP spans for every request
+FastAPIInstrumentor.instrument_app(app)
 
 # Add middleware
 app.add_middleware(
