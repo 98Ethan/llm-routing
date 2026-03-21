@@ -4,7 +4,6 @@ Observability setup: OpenTelemetry tracing.
 OTel traces   → OTLP exporter → OTel Collector → Tempo
 """
 
-import os
 import logging
 
 # ---------------------------------------------------------------------------
@@ -15,11 +14,13 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.resources import Resource
 
+from src.config.settings import settings
+
 logger = logging.getLogger(__name__)
 
 # ===== OpenTelemetry setup =================================================
 
-_OTEL_ENDPOINT = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+_OTEL_ENDPOINT = settings.otel_exporter_otlp_endpoint or ""
 
 
 def _init_tracer_provider() -> TracerProvider:
