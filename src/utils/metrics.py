@@ -51,3 +51,40 @@ tracer_provider = _init_tracer_provider()
 def get_tracer(name: str) -> trace.Tracer:
     """Return a tracer scoped to the given module name."""
     return trace.get_tracer(name)
+
+
+# ===== Prometheus metrics ====================================================
+
+from prometheus_client import Counter, Histogram, Gauge
+
+REQUEST_DURATION = Histogram(
+    "llm_request_duration_seconds",
+    "End-to-end request latency",
+    labelnames=["model", "tier", "query_type"],
+    buckets=[0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0],
+)
+
+TOKENS_TOTAL = Counter(
+    "llm_tokens_total",
+    "Token count by direction and model",
+    labelnames=["direction", "model"],
+)
+
+COST_CENTS_TOTAL = Counter(
+    "llm_cost_cents_total",
+    "Cumulative cost in cents",
+    labelnames=["model", "tier"],
+)
+
+QUALITY_SCORE = Histogram(
+    "llm_quality_score",
+    "Quality assessment scores",
+    labelnames=["model"],
+    buckets=[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+)
+
+CIRCUIT_BREAKER_STATE = Gauge(
+    "llm_circuit_breaker_state",
+    "Circuit breaker state (1=closed, 0.5=half_open, 0=open)",
+    labelnames=["provider"],
+)

@@ -79,7 +79,9 @@ class CircuitBreaker:
 
 
 class CircuitBreakerRegistry:
-    """Manages per-provider circuit breakers."""
+    """Manages per-provider circuit breakers with Prometheus gauge updates."""
+
+    _STATE_VALUES = {"closed": 1.0, "half_open": 0.5, "open": 0.0}
 
     def __init__(self, failure_threshold: int = 5, recovery_timeout: float = 30.0):
         self.failure_threshold = failure_threshold
@@ -93,3 +95,23 @@ class CircuitBreakerRegistry:
                 recovery_timeout=self.recovery_timeout,
             )
         return self._breakers[provider_name]
+
+    def _update_gauge(self, provider_name: str) -> None:
+        from src.utils.metrics import CIRCUIT_BREAKER_STATE
+
+        breaker = self.get(provider_name)
+        value = self._STATE_VALUES.get(breaker.state.value, 0.0)
+        CIRCUIT_BREAKER_STATE.labels(provider=provider_name).set(value)
+
+    def allow_request(self, provider_name: str) -> bool:
+        result = self.get(provider_name).allow_request()
+        self._update_gauge(provider_name)
+        return result
+
+    def record_success(self, provider_name: str) -> None:
+        self.get(provider_name).record_success()
+        self._update_gauge(provider_name)
+
+    def record_failure(self, provider_name: str) -> None:
+        self.get(provider_name).record_failure()
+        self._update_gauge(provider_name)

@@ -35,6 +35,7 @@ dependencies = [
     "opentelemetry-sdk>=1.40.0",
     "opentelemetry-exporter-otlp>=1.15.0",
     "opentelemetry-instrumentation-fastapi>=0.61b0",
+    "prometheus-client>=0.24.1",
 ]
 
 [project.optional-dependencies]

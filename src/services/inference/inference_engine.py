@@ -13,6 +13,7 @@ from src.services.analytics.performance_tracker import PerformanceTracker
 from src.services.models import model_registry
 
 from src.config.settings import settings
+from src.utils.metrics import TOKENS_TOTAL
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +96,8 @@ class InferenceEngine:
         # Check circuit breaker before calling provider
         provider_name = self.model_provider_map.get(request.model_name)
         if provider_name:
-            breaker = self.circuit_breakers.get(provider_name)
-            if not breaker.allow_request():
+            if not self.circuit_breakers.allow_request(provider_name):
+                breaker = self.circuit_breakers.get(provider_name)
                 raise CircuitBreakerOpenError(provider_name, breaker.retry_after)
 
         start_time = time.time()
@@ -111,9 +112,12 @@ class InferenceEngine:
                 request.model_name, response.input_tokens, response.output_tokens
             )
 
+            TOKENS_TOTAL.labels(direction="input", model=request.model_name).inc(response.input_tokens)
+            TOKENS_TOTAL.labels(direction="output", model=request.model_name).inc(response.output_tokens)
+
             # Record success on circuit breaker
             if provider_name:
-                self.circuit_breakers.get(provider_name).record_success()
+                self.circuit_breakers.record_success(provider_name)
 
             return response
 
@@ -122,7 +126,7 @@ class InferenceEngine:
         except Exception:
             # Record failure on circuit breaker
             if provider_name:
-                self.circuit_breakers.get(provider_name).record_failure()
+                self.circuit_breakers.record_failure(provider_name)
             raise
 
         finally:

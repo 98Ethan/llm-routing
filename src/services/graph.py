@@ -27,7 +27,7 @@ from src.services.inference.inference_engine import InferenceEngine
 from src.services.inference.providers.base import InferenceRequest, InferenceResponse
 from src.services.analytics.quality_assurance import QualityAssurance
 from src.services.selector.selector import ModelSelector, SelectionContext
-from src.utils.metrics import get_tracer
+from src.utils.metrics import get_tracer, REQUEST_DURATION, COST_CENTS_TOTAL, QUALITY_SCORE
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -147,6 +147,9 @@ def build_router_graph(
                 assessment["quality_level"],
                 assessment["composite_score"],
             )
+            QUALITY_SCORE.labels(model=state["selected_model"]).observe(
+                assessment["composite_score"]
+            )
             return {"quality_assessment": assessment}
 
     def route_on_quality(state: RouterState) -> str:
@@ -178,6 +181,15 @@ def build_router_graph(
                 cost_cents=inf.cost_cents,
                 cached=inf.cached,
             )
+
+            user_tier = state.get("user_tier", "free")
+            REQUEST_DURATION.labels(
+                model=inf.model_name, tier=user_tier, query_type=query_type,
+            ).observe(total_ms / 1000.0)
+            COST_CENTS_TOTAL.labels(
+                model=inf.model_name, tier=user_tier,
+            ).inc(inf.cost_cents)
+
             return {"response": response}
 
     # -- Assemble graph -----------------------------------------------------
